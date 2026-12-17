@@ -2,7 +2,11 @@
 
 Tapline is a beatmap recorder for osu!. You load a song and play it slowly, then tap and drag where and when you want notes. Tapline records where you tapped and turns it into an osu! level.
 
-## Use it
+## In-Progress
+
+Currently working on snap to shape feature for drag clicks. 
+
+## Instructions
 
 Open `index.html` in Chrome or Edge. Nothing needs to be installed or built.
 
