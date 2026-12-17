@@ -1,6 +1,6 @@
 # Tapline
 
-Tapline is a beatmap recorder for osu!. You load a song and play it slowly, then tap and drag where and when you want notes. Tapline turns what you record into an osu! level.
+Tapline is a beatmap recorder for osu!. You load a song and play it slowly, then tap and drag where and when you want notes. Tapline where you tapped and turns it into an osu! level.
 
 ## Use it
 
