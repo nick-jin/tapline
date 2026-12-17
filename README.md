@@ -8,7 +8,10 @@ Currently working on snap to shape feature for drag clicks.
 
 ## Instructions
 
-Open `index.html` in Chrome or Edge. Nothing needs to be installed or built.
+Open `index.html` in a browser. Nothing needs to be installed or built. It works on Windows and macOS.
+
+- **Windows:** Chrome or Edge.
+- **macOS:** Chrome, Edge or Safari. Shortcuts use **⌘** where Windows uses **Ctrl** (⌘Z undo, ⇧⌘Z redo, ⌘S save, ⌘A select all), and the **Delete** key removes notes. Pinch the trackpad over the timeline to zoom. Safari only plays OGG files on recent versions, so use MP3 or WAV if a song won't load.
 
 1. Click **Load song** (MP3, OGG or WAV), or try the demo beat.
 2. **Record mode**: press **Space** to play the song slowly.
@@ -18,4 +21,4 @@ Open `index.html` in Chrome or Edge. Nothing needs to be installed or built.
    - You can also hover a pen and hold **Z** or **X**.
 3. **Edit mode**: move notes on the field, retime them on the timeline, delete them, and undo or redo.
 4. **Test mode**: watch the level played back with your recorded cursor moves, or play it yourself to get a score.
-5. **Save / export** downloads an `.osz` file. Double-click it to import it into osu!.
+5. **Save / export** downloads an `.osz` file. On Windows, double-click it to import it into osu!. On macOS, open it with osu!lazer, or drag it onto the osu!lazer window.
