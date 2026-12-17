@@ -60,7 +60,7 @@ footer{background:var(--panel);border-top:1px solid var(--line)}
 .speeds button[aria-pressed=true]{background:var(--mc);border-color:var(--mc);color:#111;font-weight:600}
 #spdLbl{color:var(--dim);font-size:13px}
 #spd{width:110px}
-#tl{display:block;width:100%;height:132px;touch-action:none;cursor:grab}
+#tl{display:block;width:100%;height:150px;touch-action:none;cursor:grab}
 .card{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(520px,calc(100% - 32px));background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:26px 28px;box-shadow:0 20px 60px rgba(0,0,0,.5)}
 .card h1{font-size:34px;line-height:1.08;margin:0 0 10px;letter-spacing:-.015em}
 .card h2{font-size:26px;margin:0 0 12px}
@@ -84,7 +84,7 @@ dialog h2{margin:0 0 6px;font-size:24px}
 #drop{position:fixed;inset:0;border:3px dashed var(--mc);background:rgba(14,16,19,.7);display:grid;place-items:center;font-size:24px;z-index:8;pointer-events:none}
 body[data-mode=record] [data-for]:not([data-for~=record]),body[data-mode=edit] [data-for]:not([data-for~=edit]),body[data-mode=test] [data-for]:not([data-for~=test]){display:none}
 body:not(.tplay) [data-how=play],body.tplay [data-how=watch]{display:none}
-@media(max-width:860px){main{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) 38%}aside{border-left:0;border-top:1px solid var(--line)}.modes button{min-width:64px}#tl{height:110px}}
+@media(max-width:860px){main{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) 38%}aside{border-left:0;border-top:1px solid var(--line)}.modes button{min-width:64px}#tl{height:128px}}
 @media(prefers-reduced-motion:reduce){#toast{transition:none}}
 </style>
 </head>
@@ -132,6 +132,7 @@ body:not(.tplay) [data-how=play],body.tplay [data-how=watch]{display:none}
       <label class="chk"><input type="checkbox" id="recShowOld"> Show existing notes faintly</label>
       <label class="chk"><input type="checkbox" id="recShowNew"> Flash each note as I place it</label>
       <label class="chk"><input type="checkbox" id="recSnap"> Snap to the beat grid</label>
+      <label class="chk"><input type="checkbox" id="recSmooth"> Tidy slider curves (snap to lines and arcs)</label>
       <label class="chk"><input type="checkbox" id="recMetro"> Metronome</label>
       <label class="field">Input delay fix, in ms (raise it if notes land late)
         <input type="number" id="recLat" step="5">
@@ -238,7 +239,7 @@ const S={notes:[],trail:[],
   meta:{title:'',artist:'',creator:'',version:'Recorded'},
   timing:{bpm:0,offset:0,div:4},
   diff:{cs:4,ar:8,od:7,hp:5,sm:1.4},
-  rec:{speed:.5,over:'add',showOld:true,showNew:true,metro:false,snap:false,lat:0},
+  rec:{speed:.5,over:'add',showOld:true,showNew:true,metro:false,snap:false,smooth:true,lat:0},
   edit:{speed:1,snapDrag:true,sfx:true},
   test:{how:'watch',cursor:'mine',ghost:true,speed:1},
   zoom:.25};
@@ -306,6 +307,58 @@ function rdp(pts,eps){
     if(md>eps&&mi>0){keep[mi]=1;st.push([a,mi],[mi,b])}
   }
   return pts.filter((_,i)=>keep[i]);
+}
+/* Gently tidy a hand-drawn path. Ends stay put. Nearly straight strokes become lines,
+   nearly circular ones become clean arcs, anything else just loses its jitter. */
+function resample(pts,stepPx){
+  const out=[{x:pts[0].x,y:pts[0].y}];let carry=0;
+  for(let i=1;i<pts.length;i++){
+    const a=pts[i-1],b=pts[i],L=Math.hypot(b.x-a.x,b.y-a.y);if(!L)continue;
+    let d=stepPx-carry;
+    while(d<=L){out.push({x:a.x+(b.x-a.x)*d/L,y:a.y+(b.y-a.y)*d/L});d+=stepPx}
+    carry=L-(d-stepPx);
+  }
+  const e=pts[pts.length-1],l=out[out.length-1];
+  if(Math.hypot(e.x-l.x,e.y-l.y)>stepPx*.3)out.push({x:e.x,y:e.y});else out[out.length-1]={x:e.x,y:e.y};
+  return out;
+}
+function circle3(a,b,c){
+  const d=2*(a.x*(b.y-c.y)+b.x*(c.y-a.y)+c.x*(a.y-b.y));if(Math.abs(d)<1e-6)return null;
+  const A=a.x*a.x+a.y*a.y,B=b.x*b.x+b.y*b.y,C=c.x*c.x+c.y*c.y;
+  const x=(A*(b.y-c.y)+B*(c.y-a.y)+C*(a.y-b.y))/d,y=(A*(c.x-b.x)+B*(a.x-c.x)+C*(b.x-a.x))/d;
+  return{x,y,r:Math.hypot(a.x-x,a.y-y)};
+}
+function tidyCurve(raw){
+  if(raw.length<2)return raw.slice();
+  const p=resample(raw,4),n=p.length,a=p[0],z=p[n-1];
+  if(n<4)return[a,z];
+  let len=0;for(let i=1;i<n;i++)len+=dist(p[i],p[i-1]);
+  // straight line
+  let dev=0;for(const q of p)dev=Math.max(dev,segD(q,a,z));
+  if(dev<=Math.max(4,len*.045)&&dist(a,z)>len*.85)return[a,z];
+  // arc (through the start, the middle and the end of the stroke)
+  const m=p[n>>1],C=circle3(a,m,z);
+  if(C&&C.r>20&&C.r<1000){
+    let rdev=0;for(const q of p)rdev=Math.max(rdev,Math.abs(Math.hypot(q.x-C.x,q.y-C.y)-C.r));
+    const ang=q=>Math.atan2(q.y-C.y,q.x-C.x),a0=ang(a);
+    const sweep=q=>{let d=ang(q)-a0;while(d>Math.PI)d-=TAU;while(d<-Math.PI)d+=TAU;return d};
+    // signed sweep that follows the stroke, so arcs over 180 degrees work
+    let tot=0,mono=true,prev=a0,dir=0;
+    for(let i=1;i<n;i++){let d=ang(p[i])-prev;while(d>Math.PI)d-=TAU;while(d<-Math.PI)d+=TAU;prev=ang(p[i]);tot+=d;if(d&&!dir)dir=Math.sign(d);if(d*dir<-.02)mono=false}
+    if(mono&&rdev<=Math.max(4,C.r*.08)&&Math.abs(tot)<TAU*.92&&Math.abs(tot)*C.r>len*.85){
+      const k=Math.max(2,Math.ceil(Math.abs(tot)*C.r/6)),out=[];
+      for(let i=0;i<=k;i++){const t=a0+tot*i/k;out.push({x:C.x+Math.cos(t)*C.r,y:C.y+Math.sin(t)*C.r})}
+      out[0]={x:a.x,y:a.y};out[k]={x:z.x,y:z.y};
+      return out;
+    }
+  }
+  // free curve: light smoothing, window shrinks near the ends so they stay put
+  const W=3,sm=p.map((q,i)=>{
+    const w=Math.min(W,i,n-1-i);if(!w)return{x:q.x,y:q.y};
+    let sx=0,sy=0,sw=0;for(let j=-w;j<=w;j++){const g=Math.exp(-(j*j)/(2*1.6*1.6));sx+=p[i+j].x*g;sy+=p[i+j].y*g;sw+=g}
+    return{x:sx/sw,y:sy/sw};
+  });
+  return rdp(sm,.8);
 }
 const beatLen=()=>S.timing.bpm>0?60000/S.timing.bpm:0;
 const step=()=>beatLen()/(S.timing.div||1);
@@ -526,7 +579,8 @@ function finishStroke(s,t1){
     if(Math.abs(sw)>=TAU*2)return mk({type:'spinner',t:s.t0,end:t1,x:CX,y:CY});
   }
   if(maxD>=Math.max(12,r*.45)&&dur>=50){
-    let path=rdp(pts.map(p=>({x:clamp(p.x,0,PW),y:clamp(p.y,0,PH)})),2).map(p=>({x:r1(p.x),y:r1(p.y)}));
+    const cp=pts.map(p=>({x:clamp(p.x,0,PW),y:clamp(p.y,0,PH)}));
+    let path=(S.rec.smooth?tidyCurve(cp):rdp(cp,2)).map(p=>({x:r1(clamp(p.x,0,PW)),y:r1(clamp(p.y,0,PH))}));
     if(path.length<2)path=[{x:r1(p0.x),y:r1(p0.y)},{x:r1(pts[pts.length-1].x),y:r1(pts[pts.length-1].y)}];
     return mk({type:'slider',t:s.t0,end:t1,x:path[0].x,y:path[0].y,path});
   }
@@ -829,17 +883,33 @@ function drawHud(c,w,h,now){
 }
 
 /* ---------- drawing: timeline ---------- */
-const OV=18;
+const OV=36;
+let ovCache={w:0,pk:null,bars:null};
+function ovBars(w){
+  const pk=song.peaks;if(!pk)return null;
+  if(ovCache.w===w&&ovCache.pk===pk)return ovCache.bars;
+  const n=Math.max(1,Math.floor(w)),bars=new Float32Array(n),per=pk.length/n;
+  for(let i=0;i<n;i++){let m=0;const a=Math.floor(i*per),b=Math.max(a+1,Math.floor((i+1)*per));for(let j=a;j<b&&j<pk.length;j++)if(pk[j]>m)m=pk[j];bars[i]=m}
+  ovCache={w,pk,bars};return bars;
+}
+function drawOverview(c,w,now,dur,t0,t1){
+  c.fillStyle='#14171c';c.fillRect(0,0,w,OV);
+  const px=now/dur*w,bars=ovBars(w),cy=(OV-4)/2,amp=cy-3;
+  if(bars){
+    for(let i=0;i<bars.length;i++){const hh=Math.max(.5,bars[i]*amp);c.fillStyle=i<px?MC[mode]+'a6':'rgba(150,165,185,.4)';c.fillRect(i,cy-hh,1,hh*2)}
+  }else{c.fillStyle='rgba(150,165,185,.25)';c.fillRect(0,cy-.5,w,1)}
+  c.fillStyle='rgba(255,255,255,.5)';for(const n of S.notes)c.fillRect(n.t/dur*w,OV-6,1,3);
+  c.strokeStyle='rgba(255,209,102,.6)';c.lineWidth=1;c.strokeRect(Math.max(0,t0/dur*w)+.5,1.5,Math.max(2,(t1-t0)/dur*w)-1,OV-4);
+  c.fillStyle=MC[mode];c.fillRect(px-1,0,2,OV-2);
+  c.fillStyle='#2a2f38';c.fillRect(0,OV-1,w,1);
+}
 function tlGeo(){const r=tl.getBoundingClientRect();return{w:r.width,h:r.height,mid:OV+(r.height-OV)*.6}}
 function drawTL(now){
   const{w,h,d}=fit(tl),c=tctx;
   c.setTransform(d,0,0,d,0,0);c.fillStyle='#0b0d10';c.fillRect(0,0,w,h);
   if(!song.ready)return;
   const z=S.zoom,X=t=>w/2+(t-now)*z,mid=OV+(h-OV)*.6,dur=song.dur||1,t0=now-w/2/z,t1=now+w/2/z;
-  c.fillStyle='#171a20';c.fillRect(0,0,w,OV);
-  c.fillStyle='rgba(255,255,255,.35)';for(const n of S.notes)c.fillRect(n.t/dur*w,5,1,OV-10);
-  c.strokeStyle='rgba(255,209,102,.55)';c.lineWidth=1;c.strokeRect(Math.max(0,t0/dur*w),1.5,Math.max(2,(t1-t0)/dur*w),OV-3);
-  c.fillStyle=MC[mode];c.fillRect(now/dur*w-1,0,2,OV);
+  drawOverview(c,w,now,dur,t0,t1);
   if(t0<0){c.fillStyle='#07080a';c.fillRect(0,OV,X(0),h-OV)}
   if(t1>dur){c.fillStyle='#07080a';c.fillRect(X(dur),OV,w-X(dur),h-OV)}
   if(song.peaks){
@@ -979,7 +1049,7 @@ tl.addEventListener('pointerdown',e=>{
   tl.style.cursor='grabbing';
 });
 tl.addEventListener('pointermove',e=>{
-  if(!tld)return;
+  if(!tld){tl.style.cursor=song.ready&&e.clientY-tl.getBoundingClientRect().top<OV?'pointer':'';return}
   const r=tl.getBoundingClientRect(),x=e.clientX-r.left,z=S.zoom;
   if(tld.k==='ov'){seek(clamp(x/r.width,0,1)*song.dur);return}
   if(Math.abs(x-tld.x0)>3&&!tld.moved){tld.moved=true;if(tld.k==='move')pushUndo()}
@@ -1044,12 +1114,12 @@ addEventListener('blur',()=>{for(const s of[...held])pressUp(s,curT())});
 function renderSel(){
   const box=$('selBox'),list=S.notes.filter(n=>sel.has(n.id));
   if(!list.length){box.innerHTML=`<p class="hint">Click a note on the field or the timeline. Shift-click (or ${MAC?'⌘':'Ctrl'}-click) to pick more.</p>`;return}
-  if(list.length>1){box.innerHTML=`<p><b>${list.length} notes</b> selected</p><div class="row"><button data-a="snap">Snap to grid</button><button data-a="del">Delete</button></div>`;return}
+  if(list.length>1){box.innerHTML=`<p><b>${list.length} notes</b> selected</p><div class="row"><button data-a="snap">Snap to grid</button>${list.some(n=>n.type==='slider')?'<button data-a="tidy">Tidy curves</button>':''}<button data-a="del">Delete</button></div>`;return}
   const n=list[0],kind={circle:'Circle',slider:'Slider',spinner:'Spinner'}[n.type];
   box.innerHTML=`<p><b>${kind}</b> at ${fmt(n.t)}${n.end!=null?` to ${fmt(n.end)}`:''}</p>
   <label class="field">Start time (ms) <input type="number" id="selT" value="${Math.round(n.t)}"></label>
   <label class="field">New combo <select id="selNc"><option value="">Automatic</option><option value="1">Start a new combo here</option><option value="0">Never here</option></select></label>
-  <div class="row"><button data-a="snap">Snap to grid</button>${n.type==='slider'?'<button data-a="circle">Make it a circle</button>':''}<button data-a="del">Delete</button></div>`;
+  <div class="row"><button data-a="snap">Snap to grid</button>${n.type==='slider'?'<button data-a="tidy">Tidy curve</button><button data-a="circle">Make it a circle</button>':''}<button data-a="del">Delete</button></div>`;
   $('selNc').value=n.nc===true?'1':n.nc===false?'0':'';
 }
 function delSel(){pushUndo();S.notes=S.notes.filter(n=>!sel.has(n.id));const c=sel.size;sel.clear();changed();toast(`Deleted ${c} note${c>1?'s':''}`)}
@@ -1058,6 +1128,7 @@ $('selBox').addEventListener('click',e=>{
   const a=b.dataset.a,list=S.notes.filter(n=>sel.has(n.id));
   if(a==='del')delSel();
   else if(a==='snap'){if(!step()){toast('Set a BPM first');return}pushUndo();list.forEach(snapNote);changed()}
+  else if(a==='tidy'){const sl=list.filter(n=>n.type==='slider');if(!sl.length)return;pushUndo();for(const n of sl){n.path=tidyCurve(n.path).map(p=>({x:r1(clamp(p.x,0,PW)),y:r1(clamp(p.y,0,PH))}));n.x=n.path[0].x;n.y=n.path[0].y;n._g=null}changed();toast(`Tidied ${sl.length} slider${sl.length>1?'s':''}`)}
   else if(a==='circle'){pushUndo();for(const n of list){n.type='circle';delete n.path;delete n.end;n._g=null}changed()}
 });
 $('selBox').addEventListener('change',e=>{
@@ -1065,7 +1136,7 @@ $('selBox').addEventListener('change',e=>{
   if(e.target.id==='selT'){const v=parseFloat(e.target.value);if(!isFinite(v))return;pushUndo();const d=Math.round(v)-n.t;n.t+=d;if(n.end!=null)n.end+=d;changed()}
   if(e.target.id==='selNc'){pushUndo();const v=e.target.value;if(v==='')delete n.nc;else n.nc=v==='1';changed()}
 });
-const B=[['recOver','rec','over'],['recShowOld','rec','showOld'],['recShowNew','rec','showNew'],['recSnap','rec','snap'],['recMetro','rec','metro'],['recLat','rec','lat'],
+const B=[['recOver','rec','over'],['recShowOld','rec','showOld'],['recShowNew','rec','showNew'],['recSnap','rec','snap'],['recSmooth','rec','smooth'],['recMetro','rec','metro'],['recLat','rec','lat'],
   ['bpm','timing','bpm'],['offset','timing','offset'],['div','timing','div'],['snapDrag','edit','snapDrag'],['sfx','edit','sfx'],['tCursor','test','cursor'],['tGhost','test','ghost'],
   ['cs','diff','cs'],['ar','diff','ar'],['od','diff','od'],['hp','diff','hp'],['mTitle','meta','title'],['mArtist','meta','artist'],['mCreator','meta','creator'],['mVersion','meta','version']];
 for(const[id,g,k]of B){
@@ -1218,7 +1289,7 @@ addEventListener('drop',e=>{
 let toastT=0;
 function toast(m){const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('on'),3200)}
 
-window.tapline={S,song,audio,loadSong,makeDemo,buildOsu,zip,crc32,curT,seek,startTest,setMode};
+window.tapline={S,song,audio,tidyCurve,drawTL,loadSong,makeDemo,buildOsu,zip,crc32,curT,seek,startTest,setMode};
 if(MAC){
   $('undoBtn').title='⌘Z';$('redoBtn').title='⇧⌘Z';$('saveBtn').title='⌘S';
   for(const k of document.querySelectorAll('.k-mod'))k.textContent='⌘';
