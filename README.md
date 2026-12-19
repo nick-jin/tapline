@@ -19,6 +19,7 @@ Open `index.html` in a browser. Nothing needs to be installed or built. It works
    - A drag makes a slider.
    - Spinning twice or more makes a spinner.
    - You can also hover a pen and hold **Z** or **X**.
+   - Turn on **Quantize** before recording to move taps and slider releases to the nearest 1/8 or 1/3 of a beat. Set the BPM and offset first. In Edit mode, you can select notes and click **Quantize** to fix only those.
 3. **Edit mode**: move notes on the field, retime them on the timeline, delete them, and undo or redo.
 4. **Test mode**: watch the level played back with your recorded cursor moves, or play it yourself to get a score.
 5. **Save / export** downloads an `.osz` file. On Windows, double-click it to import it into osu!. On macOS, open it with osu!lazer, or drag it onto the osu!lazer window.

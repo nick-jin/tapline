@@ -132,6 +132,8 @@ body:not(.tplay) [data-how=play],body.tplay [data-how=watch]{display:none}
       <label class="chk"><input type="checkbox" id="recShowOld"> Show existing notes faintly</label>
       <label class="chk"><input type="checkbox" id="recShowNew"> Flash each note as I place it</label>
       <label class="chk"><input type="checkbox" id="recSnap"> Snap to the beat grid</label>
+      <label class="chk"><input type="checkbox" id="recQuant"> Quantize to 1/8 and 1/3 beats</label>
+      <p class="hint">Quantize moves each tap and slider release to the nearest 1/8 or 1/3 of a beat. Turn it on before you record. It needs a BPM.</p>
       <label class="chk"><input type="checkbox" id="recSmooth"> Tidy slider curves (snap to lines and arcs)</label>
       <label class="chk"><input type="checkbox" id="recMetro"> Metronome</label>
       <label class="field">Input delay fix, in ms (raise it if notes land late)
@@ -239,7 +241,7 @@ const S={notes:[],trail:[],
   meta:{title:'',artist:'',creator:'',version:'Recorded'},
   timing:{bpm:0,offset:0,div:4},
   diff:{cs:4,ar:8,od:7,hp:5,sm:1.4},
-  rec:{speed:.5,over:'add',showOld:true,showNew:true,metro:false,snap:false,smooth:true,lat:0},
+  rec:{speed:.5,over:'add',showOld:true,showNew:true,metro:false,snap:false,smooth:true,quant:false,lat:0},
   edit:{speed:1,snapDrag:true,sfx:true},
   test:{how:'watch',cursor:'mine',ghost:true,speed:1},
   zoom:.25};
@@ -368,6 +370,17 @@ function snapNote(n){
   const d=n.end!=null?n.end-n.t:0;
   n.t=Math.round(snapT(n.t));
   if(n.end!=null)n.end=Math.round(Math.max(n.t+step(),snapT(n.t+d)));
+}
+/* Quantize: nearest 1/8 or 1/3 of a beat, whichever is closer. Releases are quantized on their own. */
+function quantT(t){
+  const b=beatLen();if(!b)return t;
+  const o=+S.timing.offset||0,q=(t-o)/b,e=Math.round(q*8)/8,h=Math.round(q*3)/3;
+  return o+(Math.abs(q-e)<=Math.abs(q-h)?e:h)*b;
+}
+function quantNote(n){
+  const b=beatLen();if(!b)return;
+  const s=quantT(n.t);n.t=Math.max(0,Math.round(s));
+  if(n.end!=null){let e=quantT(n.end);if(e-s<b/16)e=quantT(s+b/8);n.end=Math.max(n.t+1,Math.round(e))}
 }
 function trailAt(t){
   const a=S.trail;if(a.length<2)return null;
@@ -547,7 +560,7 @@ function syncSpeed(){
 }
 
 /* ---------- recording ---------- */
-function startTake(){pushUndo();take={id:Date.now(),start:curT(),trail:[],count:0};held.clear();stroke=null}
+function startTake(){pushUndo();take={id:Date.now(),start:curT(),trail:[],count:0,quant:S.rec.quant&&beatLen()>0};held.clear();stroke=null;if(S.rec.quant&&!take.quant)toast('Not quantizing: set a BPM under Beat grid first')}
 function stopTake(){
   if(!take)return;
   const t=curT();
@@ -588,7 +601,7 @@ function finishStroke(s,t1){
 }
 function mk(n){
   n.id=nextId++;
-  if(S.rec.snap)snapNote(n);
+  if(take&&take.quant)quantNote(n);else if(S.rec.snap)snapNote(n);
   n.t=Math.round(n.t);if(n.end!=null)n.end=Math.max(n.t+1,Math.round(n.end));
   return n;
 }
@@ -1114,12 +1127,12 @@ addEventListener('blur',()=>{for(const s of[...held])pressUp(s,curT())});
 function renderSel(){
   const box=$('selBox'),list=S.notes.filter(n=>sel.has(n.id));
   if(!list.length){box.innerHTML=`<p class="hint">Click a note on the field or the timeline. Shift-click (or ${MAC?'⌘':'Ctrl'}-click) to pick more.</p>`;return}
-  if(list.length>1){box.innerHTML=`<p><b>${list.length} notes</b> selected</p><div class="row"><button data-a="snap">Snap to grid</button>${list.some(n=>n.type==='slider')?'<button data-a="tidy">Tidy curves</button>':''}<button data-a="del">Delete</button></div>`;return}
+  if(list.length>1){box.innerHTML=`<p><b>${list.length} notes</b> selected</p><div class="row"><button data-a="quant" title="Nearest 1/8 or 1/3 beat, including slider releases">Quantize</button><button data-a="snap">Snap to grid</button>${list.some(n=>n.type==='slider')?'<button data-a="tidy">Tidy curves</button>':''}<button data-a="del">Delete</button></div>`;return}
   const n=list[0],kind={circle:'Circle',slider:'Slider',spinner:'Spinner'}[n.type];
   box.innerHTML=`<p><b>${kind}</b> at ${fmt(n.t)}${n.end!=null?` to ${fmt(n.end)}`:''}</p>
   <label class="field">Start time (ms) <input type="number" id="selT" value="${Math.round(n.t)}"></label>
   <label class="field">New combo <select id="selNc"><option value="">Automatic</option><option value="1">Start a new combo here</option><option value="0">Never here</option></select></label>
-  <div class="row"><button data-a="snap">Snap to grid</button>${n.type==='slider'?'<button data-a="tidy">Tidy curve</button><button data-a="circle">Make it a circle</button>':''}<button data-a="del">Delete</button></div>`;
+  <div class="row"><button data-a="quant" title="Nearest 1/8 or 1/3 beat, including slider releases">Quantize</button><button data-a="snap">Snap to grid</button>${n.type==='slider'?'<button data-a="tidy">Tidy curve</button><button data-a="circle">Make it a circle</button>':''}<button data-a="del">Delete</button></div>`;
   $('selNc').value=n.nc===true?'1':n.nc===false?'0':'';
 }
 function delSel(){pushUndo();S.notes=S.notes.filter(n=>!sel.has(n.id));const c=sel.size;sel.clear();changed();toast(`Deleted ${c} note${c>1?'s':''}`)}
@@ -1128,6 +1141,7 @@ $('selBox').addEventListener('click',e=>{
   const a=b.dataset.a,list=S.notes.filter(n=>sel.has(n.id));
   if(a==='del')delSel();
   else if(a==='snap'){if(!step()){toast('Set a BPM first');return}pushUndo();list.forEach(snapNote);changed()}
+  else if(a==='quant'){if(!beatLen()){toast('Set a BPM first');return}pushUndo();list.forEach(quantNote);changed();toast(`Quantized ${list.length} note${list.length>1?'s':''}`)}
   else if(a==='tidy'){const sl=list.filter(n=>n.type==='slider');if(!sl.length)return;pushUndo();for(const n of sl){n.path=tidyCurve(n.path).map(p=>({x:r1(clamp(p.x,0,PW)),y:r1(clamp(p.y,0,PH))}));n.x=n.path[0].x;n.y=n.path[0].y;n._g=null}changed();toast(`Tidied ${sl.length} slider${sl.length>1?'s':''}`)}
   else if(a==='circle'){pushUndo();for(const n of list){n.type='circle';delete n.path;delete n.end;n._g=null}changed()}
 });
@@ -1136,7 +1150,7 @@ $('selBox').addEventListener('change',e=>{
   if(e.target.id==='selT'){const v=parseFloat(e.target.value);if(!isFinite(v))return;pushUndo();const d=Math.round(v)-n.t;n.t+=d;if(n.end!=null)n.end+=d;changed()}
   if(e.target.id==='selNc'){pushUndo();const v=e.target.value;if(v==='')delete n.nc;else n.nc=v==='1';changed()}
 });
-const B=[['recOver','rec','over'],['recShowOld','rec','showOld'],['recShowNew','rec','showNew'],['recSnap','rec','snap'],['recSmooth','rec','smooth'],['recMetro','rec','metro'],['recLat','rec','lat'],
+const B=[['recOver','rec','over'],['recShowOld','rec','showOld'],['recShowNew','rec','showNew'],['recSnap','rec','snap'],['recSmooth','rec','smooth'],['recQuant','rec','quant'],['recMetro','rec','metro'],['recLat','rec','lat'],
   ['bpm','timing','bpm'],['offset','timing','offset'],['div','timing','div'],['snapDrag','edit','snapDrag'],['sfx','edit','sfx'],['tCursor','test','cursor'],['tGhost','test','ghost'],
   ['cs','diff','cs'],['ar','diff','ar'],['od','diff','od'],['hp','diff','hp'],['mTitle','meta','title'],['mArtist','meta','artist'],['mCreator','meta','creator'],['mVersion','meta','version']];
 for(const[id,g,k]of B){
@@ -1146,6 +1160,10 @@ for(const[id,g,k]of B){
     if(id==='div')v=+v||1;
     S[g][k]=v;
     if(el.type==='range')$(id+'V').textContent=v;
+    if((id==='recQuant'||id==='recSnap')&&v){
+      S.rec[id==='recQuant'?'snap':'quant']=false;$(id==='recQuant'?'recSnap':'recQuant').checked=false;
+      if(id==='recQuant')toast(take?'Quantize starts with your next recording':beatLen()?'Quantize is on':'Set a BPM under Beat grid so quantize can find the beats');
+    }
     if(g==='timing'||g==='meta'){combos();autosave()}
     savePrefs();
   });
